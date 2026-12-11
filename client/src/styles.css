@@ -1,0 +1,212 @@
+
+/* ==========================================
+   ROOT VARIABLES
+========================================== */
+
+:root {
+  --ink: #1d2358;
+  --paper: #f3f5fb;
+  --card: #fff;
+  --mark: #f5a800;
+  --line: #cdd3e8;
+}
+
+
+/* ==========================================
+   GENERAL BODY STYLING
+========================================== */
+
+body {
+  margin: 0;
+  font-family: Mukta, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+
+/* ==========================================
+   HEADER
+========================================== */
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+
+  padding: 8px 20px;
+
+  background: var(--ink);
+  color: #fff;
+
+  border-bottom: 6px solid var(--mark);
+}
+
+header h1 {
+  margin: 0;
+  font-weight: 800;
+}
+
+
+/* ==========================================
+   NAVIGATION
+========================================== */
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+
+nav a {
+  color: #fff;
+}
+
+
+/* ==========================================
+   MAIN CONTENT
+========================================== */
+
+main {
+  max-width: 820px;
+  margin: auto;
+  padding: 20px;
+}
+
+
+/* ==========================================
+   FORMS AND INPUT FIELDS
+========================================== */
+
+form {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(220px, 1fr)
+  );
+
+  gap: 12px;
+  align-items: end;
+}
+
+label {
+  display: grid;
+  gap: 4px;
+
+  font-weight: 600;
+
+  margin: 8px 0;
+}
+
+
+/* ==========================================
+   INPUTS, SELECTS AND BUTTONS
+========================================== */
+
+input,
+select,
+button {
+  font: inherit;
+  padding: 8px 10px;
+
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+button {
+  background: var(--mark);
+  color: var(--ink);
+
+  border: 0;
+
+  font-weight: 600;
+  cursor: pointer;
+
+  margin: 4px 8px 4px 0;
+}
+
+
+/* ==========================================
+   KEYBOARD ACCESSIBILITY
+========================================== */
+
+:focus-visible {
+  outline: 3px solid #3b6cf6;
+}
+
+
+/* ==========================================
+   ORDER CARDS
+========================================== */
+
+article {
+  background: var(--card);
+
+  padding: 16px;
+  border-radius: 8px;
+
+  margin: 12px 0;
+}
+
+article h3 {
+  margin: 0;
+}
+
+
+/* ==========================================
+   DELIVERY TRACKING
+========================================== */
+
+.track {
+  display: flex;
+  list-style: none;
+
+  padding: 0;
+
+  font-size: 13px;
+  text-align: center;
+}
+
+.track li {
+  flex: 1;
+
+  border-top: 6px solid var(--line);
+
+  padding-top: 4px;
+}
+
+.track li.on {
+  border-color: var(--mark);
+  font-weight: 600;
+}
+
+
+/* ==========================================
+   DELIVERY OTP
+========================================== */
+
+.otp b {
+  font-size: 22px;
+  letter-spacing: 3px;
+}
+
+
+/* ==========================================
+   ADMIN TABLE
+========================================== */
+
+.scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+td {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
