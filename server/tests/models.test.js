@@ -27,6 +27,14 @@ test('Order schema adds cancellation and COD fields without requiring them on ex
   }
 });
 
+test('Order stores complete pickup and delivery addresses', () => {
+  for (const field of ['pickupAddress', 'dropAddress']) {
+    assert.ok(Order.schema.path(field), `${field} is part of Order`);
+    assert.equal(Order.schema.path(field).isRequired, true, `${field} is required for new orders`);
+    assert.equal(Order.schema.path(field).options.maxlength, 200);
+  }
+});
+
 test('user profile pictures are optional and bounded', () => {
   const picture = User.schema.path('profilePicture');
   assert.ok(picture);

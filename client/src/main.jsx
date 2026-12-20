@@ -6,11 +6,25 @@ import { Component, useState } from 'react';
 
 import { createRoot } from 'react-dom/client';
 
-import { BrowserRouter, Routes, Route, Link, Navigate, useNavigate } from 'react-router-dom';
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Link,
+  Navigate,
+  useNavigate,
+  useLocation,
+} from 'react-router-dom';
 
 import { api, useAreas, Form, ProfileAvatar } from './common.jsx';
 
-import { Customer, Rider, Admin } from './dashboards.jsx';
+import {
+  Customer,
+  Rider,
+  Admin,
+  CustomerProfile,
+  RiderProfile,
+} from './dashboards.jsx';
 
 import './styles.css';
 
@@ -34,6 +48,7 @@ function App() {
   const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || 'null'));
 
   const go = useNavigate();
+  const location = useLocation();
   const areas = useAreas();
 
   // ========================================
@@ -82,38 +97,6 @@ function App() {
     go('/login');
   };
 
-  const changeProfilePicture = async event => {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      alert('Choose a JPG, PNG or WebP image.');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      alert('Choose an image smaller than 5 MB.');
-      return;
-    }
-
-    try {
-      const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
-      const profilePicture = canvas.toDataURL('image/webp', 0.82);
-      if (profilePicture.length > 100_000) throw new Error('Image could not be compressed enough.');
-      const { data: updatedUser } = await api.patch('/profile', { profilePicture });
-      localStorage.setItem('user', JSON.stringify(updatedUser));
-      setUser(updatedUser);
-    } catch (error) {
-      alert(error.response?.data?.message ?? error.message ?? 'Could not update your picture.');
-    }
-  };
-
   // ========================================
   // REUSABLE PAGE COMPONENT
   // ========================================
@@ -154,25 +137,13 @@ function App() {
 
         <nav>
           {user ? (
-            <>
-              <div className="profile-nav-item">
-                <label className="profile-picture-control">
-                  <ProfileAvatar user={user} />
-                  <span>Change photo</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    aria-label="Upload profile picture"
-                    onChange={changeProfilePicture}
-                  />
-                </label>
-                <span className="user-greeting">Hi, {user.name}</span>
-              </div>
-
-              <button className="nav-logout" onClick={logout}>
-                Log out
-              </button>
-            </>
+            <Link
+              className="profile-nav-item"
+              to={user.role === 'customer' ? '/customer/profile' : `/${user.role}`}
+            >
+              <ProfileAvatar user={user} />
+              <span className="user-greeting">Hi, {user.name}</span>
+            </Link>
           ) : (
             <>
               <Link className="nav-link" to="/login">
@@ -183,9 +154,11 @@ function App() {
                 Sign up
               </Link>
 
-              <Link className="nav-apply" to="/apply">
-                Become a rider
-              </Link>
+              {location.pathname !== '/apply' && (
+                <Link className="nav-apply" to="/apply">
+                  Become a Rider
+                </Link>
+              )}
             </>
           )}
         </nav>
@@ -273,19 +246,34 @@ function App() {
           {/* CUSTOMER DASHBOARD */}
           {/* ================================= */}
 
-          <Route path="/customer" element={guard('customer', <Customer />)} />
+          <Route path="/customer" element={guard('customer', <Customer onLogout={logout} />)} />
+          <Route
+            path="/customer/profile"
+            element={
+              guard(
+                'customer',
+                <CustomerProfile onLogout={logout} onPictureChange={setUser} />,
+              )
+            }
+          />
 
           {/* ================================= */}
           {/* RIDER DASHBOARD */}
           {/* ================================= */}
 
-          <Route path="/rider" element={guard('rider', <Rider />)} />
+          <Route path="/rider" element={guard('rider', <Rider onLogout={logout} />)} />
+          <Route
+            path="/rider/profile"
+            element={
+              guard('rider', <RiderProfile onLogout={logout} onPictureChange={setUser} />)
+            }
+          />
 
           {/* ================================= */}
           {/* ADMIN DASHBOARD */}
           {/* ================================= */}
 
-          <Route path="/admin" element={guard('admin', <Admin />)} />
+          <Route path="/admin" element={guard('admin', <Admin onLogout={logout} />)} />
 
           {/* ================================= */}
           {/* INVALID ROUTES */}
@@ -307,12 +295,6 @@ function App() {
             <p>Local parcel delivery, made simple.</p>
           </div>
 
-          <nav className="site-footer-links" aria-label="Footer navigation">
-            <Link to={user ? `/${user.role}` : '/login'}>Dashboard</Link>
-            <Link to="/register">Book a delivery</Link>
-            <Link to="/apply">Ride with us</Link>
-          </nav>
-
           <p className="site-footer-copyright">
             © {new Date().getFullYear()} SwiftDrop · Kathmandu
           </p>
@@ -325,28 +307,46 @@ function App() {
 function Landing() {
   return (
     <div className="landing-page page-transition">
-      <section className="landing-layout">
+      <section className="landing-layout landing-hero" aria-labelledby="landing-title">
         <div className="landing-copy">
-          <p className="landing-kicker">PARCEL DELIVERY · KATHMANDU</p>
-          <h2>
-            Send a parcel
-            <br />
-            across the city.
-          </h2>
+          <p className="landing-kicker">LOCAL PARCEL DELIVERY · KATHMANDU</p>
+          <h1 id="landing-title" className="landing-title">
+            Send parcels with ease.
+          </h1>
           <p className="landing-description">
-            Book a pickup, review the estimated fare, and follow the delivery status from your
-            account.
+            SwiftDrop helps you book a local parcel pickup and follow its delivery.
           </p>
 
           <div className="landing-actions">
             <Link className="landing-primary" to="/register">
-              Create a customer account
+              Send a parcel
             </Link>
-            <Link className="landing-secondary" to="/apply">
-              Apply to become a rider
+            <Link className="landing-secondary" to="/login">
+              Log in
             </Link>
           </div>
         </div>
+      </section>
+
+      <section className="landing-section" aria-labelledby="how-it-works-title">
+        <div className="landing-section-heading">
+          <p className="eyebrow">HOW IT WORKS</p>
+          <h2 id="how-it-works-title">Three simple steps</h2>
+        </div>
+        <ol className="landing-steps">
+          <li className="landing-step">
+            <span className="landing-step-number">1</span>
+            <h3>Book your parcel</h3>
+          </li>
+          <li className="landing-step">
+            <span className="landing-step-number">2</span>
+            <h3>Confirm your delivery</h3>
+          </li>
+          <li className="landing-step">
+            <span className="landing-step-number">3</span>
+            <h3>Track your parcel</h3>
+          </li>
+        </ol>
       </section>
     </div>
   );

@@ -3,9 +3,11 @@
 // ==========================================
 
 import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ClipboardList,
   LayoutDashboard,
+  LogOut,
   Menu,
   MapPinned,
   PackageCheck,
@@ -23,7 +25,16 @@ import DeliveryMap, {
   RiderAreaMap,
 } from './DeliveryMap.jsx';
 
-import { api, run, useData, useAreas, Form, OrderCard, ProfileAvatar } from './common.jsx';
+import {
+  api,
+  run,
+  useData,
+  useAreas,
+  Form,
+  OrderCard,
+  ProfileAvatar,
+  updateProfilePicture,
+} from './common.jsx';
 
 const customerMenu = [
   { id: 'new-delivery', label: 'New delivery', detail: 'Book a pickup', Icon: PackagePlus },
@@ -33,6 +44,7 @@ const customerMenu = [
     detail: 'Track parcel status',
     Icon: PackageCheck,
   },
+  { id: 'customer-profile', label: 'Profile', detail: 'Your account details', Icon: UserRound },
 ];
 
 const riderMenu = [
@@ -49,6 +61,7 @@ const riderMenu = [
     detail: 'Jobs and history',
     Icon: ClipboardList,
   },
+  { id: 'rider-profile', label: 'Profile', detail: 'Your rider details', Icon: UserRound },
 ];
 
 const pendingRiderMenu = [
@@ -78,9 +91,229 @@ const adminMenu = [
   { id: 'admin-reports', label: 'Reports', detail: 'Delivery performance', Icon: LayoutDashboard },
 ];
 
-function DashboardShell({ title, items, children }) {
-  const [activePage, setActivePage] = useState(items[0]?.id);
+function ProfileFields({ fields }) {
+  return (
+    <dl className="profile-fields">
+      {fields.map(([label, value, note]) => (
+        <div className="profile-field" key={label}>
+          <dt>{label}</dt>
+          <dd>
+            <span>{value || 'Not provided'}</span>
+            {note && <small>{note}</small>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function ProfileEditor({ user, fields, onPictureChange, onSaveProfile, editableName = false, singleEditPhoto = false, onSaveSettings, settings, areas = [] }) {
+  const [editing, setEditing] = useState(false);
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState('');
+  const [draftSettings, setDraftSettings] = useState(settings ?? {});
+  const [nameDraft, setNameDraft] = useState(user?.name ?? '');
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [noticeError, setNoticeError] = useState(false);
+
+  useEffect(() => {
+    if (!file) {
+      setPreview('');
+      return undefined;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  useEffect(() => {
+    if (!editing) return undefined;
+    const warn = event => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [editing]);
+
+  const cancel = () => {
+    setFile(null);
+    setNameDraft(user?.name ?? '');
+    setDraftSettings(settings ?? {});
+    setEditing(false);
+    setNotice('');
+  };
+
+  const save = async event => {
+    event.preventDefault();
+    setSaving(true);
+    setNotice('');
+    try {
+      if (file) {
+        const updatedUser = await updateProfilePicture(file);
+        if (updatedUser) onPictureChange?.(updatedUser);
+      }
+      if (editableName && nameDraft.trim() !== user.name) {
+        const updatedUser = await onSaveProfile?.({ name: nameDraft.trim() });
+        if (updatedUser) onPictureChange?.(updatedUser);
+      }
+      const changedSettings = settings && Object.keys(settings).some(key => settings[key] !== draftSettings[key]);
+      if (changedSettings) await onSaveSettings?.(draftSettings);
+      setEditing(false);
+      setFile(null);
+      setNotice('Profile changes saved.');
+      setNoticeError(false);
+    } catch (error) {
+      setNotice(error.response?.data?.message ?? error.message ?? 'Could not save profile changes.');
+      setNoticeError(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const shownUser = preview ? { ...user, profilePicture: preview } : user;
+  const settingsChanged = settings && Object.keys(settings).some(key => settings[key] !== draftSettings[key]);
+  const isDirty = Boolean(file) || (editableName && nameDraft.trim() !== user?.name) || Boolean(settingsChanged);
+
+  return (
+    <div className="profile-card">
+      {(!editing || !singleEditPhoto) && <div className="profile-summary">
+        <ProfileAvatar user={user} className="profile-avatar-large" />
+        {!editing && <ProfileFields fields={fields} />}
+      </div>}
+      {editing ? (
+        <form className="profile-edit-form" onSubmit={save}>
+          <section className="profile-edit-photo" aria-label="Profile photo">
+            <p className="profile-section-label">PROFILE PHOTO</p>
+            <div className="profile-edit-photo-row">
+              <ProfileAvatar user={shownUser} className="profile-avatar-large" />
+              <label className="profile-file-button">
+                Choose File
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={event => setFile(event.currentTarget.files?.[0] ?? null)}
+                />
+              </label>
+              <span className="profile-file-name">{file?.name ?? 'JPG, PNG or WebP · up to 5 MB'}</span>
+            </div>
+          </section>
+          {editableName ? (
+            <div className="profile-edit-fields">
+              <label>
+                Full name
+                <input value={nameDraft} maxLength={100} onChange={event => setNameDraft(event.target.value)} required />
+              </label>
+              <ProfileFields fields={fields.filter(([label]) => label !== 'Full name')} />
+            </div>
+          ) : <ProfileFields fields={fields} />}
+          {settings && (
+            <section className="profile-edit-settings">
+              <p className="profile-section-label">RIDER SETTINGS</p>
+              <label>
+                Availability
+                <select
+                  value={draftSettings.available ? 'Available' : 'Unavailable'}
+                  onChange={event => setDraftSettings(current => ({ ...current, available: event.target.value === 'Available' }))}
+                  disabled={!user || user.status !== 'active'}
+                >
+                  <option>Available</option>
+                  <option>Unavailable</option>
+                </select>
+              </label>
+              <label>
+                Service area
+                <select
+                  value={draftSettings.area ?? ''}
+                  onChange={event => setDraftSettings(current => ({ ...current, area: event.target.value }))}
+                  disabled={!user || user.status !== 'active' || !areas.length}
+                >
+                  {!areas.length && <option value="">Areas unavailable</option>}
+                  {areas.map(area => <option key={area}>{area}</option>)}
+                </select>
+              </label>
+            </section>
+          )}
+          <div className="profile-edit-actions">
+            <button type="submit" disabled={saving || !isDirty || (editableName && !nameDraft.trim())}>{saving ? 'Saving…' : 'Save Changes'}</button>
+            <button type="button" className="button-secondary" disabled={saving} onClick={cancel}>Cancel</button>
+          </div>
+        </form>
+      ) : (
+        <button type="button" className="button-secondary profile-edit-trigger" onClick={() => {
+          setNameDraft(user?.name ?? '');
+          setDraftSettings(settings ?? {});
+          setEditing(true);
+        }}>Edit Profile</button>
+      )}
+      {notice && <p className={`form-message ${noticeError ? 'error' : 'success'}`} role={noticeError ? 'alert' : 'status'}>{notice}</p>}
+    </div>
+  );
+}
+
+function DashboardShell({ title, items, children, onLogout, profilePath }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const dashboardPath = profilePath?.replace(/\/profile$/, '');
+  const requestedPage = location.state?.activePage;
+  const initialPage =
+    profilePath && location.pathname === profilePath
+      ? items.at(-1)?.id
+      : items.some(item => item.id === requestedPage)
+        ? requestedPage
+        : items[0]?.id;
+  const [activePage, setActivePage] = useState(initialPage);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const sidebarItem = ({ id, label, detail, Icon }) => {
+    if (profilePath && id === items.at(-1)?.id) {
+      return (
+        <Link
+          className="dashboard-sidebar-link"
+          key={id}
+          to={profilePath}
+          aria-current={activePage === id ? 'page' : undefined}
+          onClick={() => setMobileOpen(false)}
+        >
+          <span className="dashboard-sidebar-icon" aria-hidden="true">
+            <Icon size={18} strokeWidth={1.8} />
+          </span>
+          <span className="dashboard-sidebar-copy">
+            <strong>{label}</strong>
+            <small>{detail}</small>
+          </span>
+        </Link>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        className="dashboard-sidebar-link"
+        key={id}
+        aria-current={activePage === id ? 'page' : undefined}
+        onClick={() => {
+          setMobileOpen(false);
+
+          if (profilePath && location.pathname === profilePath && dashboardPath) {
+            navigate(dashboardPath, { state: { activePage: id } });
+            return;
+          }
+
+          setActivePage(id);
+        }}
+      >
+        <span className="dashboard-sidebar-icon" aria-hidden="true">
+          <Icon size={18} strokeWidth={1.8} />
+        </span>
+        <span className="dashboard-sidebar-copy">
+          <strong>{label}</strong>
+          <small>{detail}</small>
+        </span>
+      </button>
+    );
+  };
 
   return (
     <div className="dashboard-shell">
@@ -101,28 +334,21 @@ function DashboardShell({ title, items, children }) {
             <span>{mobileOpen ? 'Close' : 'Menu'}</span>
           </button>
         </div>
-        <nav aria-label={`${title} navigation`}>
-          {items.map(({ id, label, detail, Icon }) => (
-            <button
-              type="button"
-              className="dashboard-sidebar-link"
-              key={id}
-              aria-current={activePage === id ? 'page' : undefined}
-              onClick={() => {
-                setActivePage(id);
-                setMobileOpen(false);
-              }}
-            >
+        <nav className="dashboard-sidebar-nav" aria-label={`${title} navigation`}>
+          {items.map(sidebarItem)}
+        </nav>
+        {onLogout && (
+          <div className="dashboard-sidebar-footer">
+            <button type="button" className="dashboard-sidebar-link" onClick={onLogout}>
               <span className="dashboard-sidebar-icon" aria-hidden="true">
-                <Icon size={18} strokeWidth={1.8} />
+                <LogOut size={18} strokeWidth={1.8} />
               </span>
               <span className="dashboard-sidebar-copy">
-                <strong>{label}</strong>
-                <small>{detail}</small>
+                <strong>Log out</strong>
               </span>
             </button>
-          ))}
-        </nav>
+          </div>
+        )}
       </aside>
       <div className="dashboard-content">
         {typeof children === 'function' ? children(activePage) : children}
@@ -135,7 +361,7 @@ function DashboardShell({ title, items, children }) {
 // CUSTOMER DASHBOARD
 // ==========================================
 
-export function Customer() {
+export function Customer({ onLogout }) {
   const [orders, load] = useData('/orders');
   const areas = useAreas();
 
@@ -147,7 +373,7 @@ export function Customer() {
     });
 
   return (
-    <DashboardShell title="Customer" items={customerMenu}>
+    <DashboardShell title="Customer" items={customerMenu} onLogout={onLogout} profilePath="/customer/profile">
       {page => (
         <>
           {page === 'new-delivery' && (
@@ -234,7 +460,12 @@ const bookingSteps = [
       ['senderName', 'Sender name'],
       ['senderPhone', 'Sender phone', 'tel'],
       ['pickupArea', 'Pickup area', 'area'],
-      ['pickupAddress', 'Pickup address'],
+      [
+        'pickupAddress',
+        'Complete pickup address',
+        'text',
+        'e.g. House 12, Kumaripati Road, near the bridge',
+      ],
     ],
   },
   {
@@ -242,8 +473,13 @@ const bookingSteps = [
     fields: [
       ['receiverName', 'Recipient name'],
       ['receiverPhone', 'Recipient phone', 'tel'],
-      ['dropArea', 'Drop-off area', 'area'],
-      ['dropAddress', 'Drop-off address'],
+      ['dropArea', 'Delivery area', 'area'],
+      [
+        'dropAddress',
+        'Complete delivery address',
+        'text',
+        'e.g. Shop 4, New Road, opposite the cinema hall',
+      ],
     ],
   },
   {
@@ -270,9 +506,21 @@ function BookingWizard({ areas, onBooked }) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
     const nextDraft = { ...draft, ...values };
+    nextDraft.pickupAddress = (nextDraft.pickupAddress ?? '').trim();
+    nextDraft.dropAddress = (nextDraft.dropAddress ?? '').trim();
     setDraft(nextDraft);
     setError('');
     setSuccess('');
+
+    if (step === 0 && !nextDraft.pickupAddress) {
+      setError('Enter a complete pickup address.');
+      return;
+    }
+
+    if (step === 1 && !nextDraft.dropAddress) {
+      setError('Enter a complete delivery address.');
+      return;
+    }
 
     if (step < bookingSteps.length - 1) {
       setStep(step + 1);
@@ -339,7 +587,7 @@ function BookingWizard({ areas, onBooked }) {
         <form className="booking-form" onSubmit={saveStep}>
           <h4>{current.title}</h4>
           <div className="form-grid">
-            {current.fields.map(([name, label, type = 'text']) => (
+            {current.fields.map(([name, label, type = 'text', placeholder]) => (
               <label key={name}>
                 {label}
                 {type === 'area' ? (
@@ -395,7 +643,8 @@ function BookingWizard({ areas, onBooked }) {
                     max={name === 'weight' ? '20' : undefined}
                     step={name === 'weight' ? '0.1' : undefined}
                     placeholder={
-                      name.toLowerCase().includes('phone') ? 'e.g. 9800000000' : undefined
+                      placeholder ??
+                      (name.toLowerCase().includes('phone') ? 'e.g. 9800000000' : undefined)
                     }
                   />
                 )}
@@ -446,18 +695,18 @@ function BookingWizard({ areas, onBooked }) {
         <div className="quote-review">
           <h4>Review your delivery</h4>
           <div className="review-route">
-            <div>
-              <span className="detail-label">PICKUP</span>
+            <div className="location-block location-pickup">
+              <span className="detail-label">PICKUP LOCATION</span>
               <strong>{draft.pickupArea}</strong>
-              <span>{draft.pickupAddress}</span>
+              <span className="location-address">{draft.pickupAddress}</span>
             </div>
             <span className="route-arrow" aria-hidden="true">
               →
             </span>
-            <div>
-              <span className="detail-label">DROP-OFF</span>
+            <div className="location-block location-dropoff">
+              <span className="detail-label">DELIVERY LOCATION</span>
               <strong>{draft.dropArea}</strong>
-              <span>{draft.dropAddress}</span>
+              <span className="location-address">{draft.dropAddress}</span>
             </div>
           </div>
           <div className="quote-total">
@@ -536,7 +785,7 @@ function BookingWizard({ areas, onBooked }) {
 // RIDER DASHBOARD
 // ==========================================
 
-export function Rider() {
+export function Rider({ onLogout }) {
   const [data, load] = useData('/rider');
   const areas = useAreas();
   const activeOrderIds = (data?.orders ?? [])
@@ -580,7 +829,7 @@ export function Rider() {
   // Show Loading Message
   if (!data) {
     return (
-      <DashboardShell title="Rider" items={riderMenu}>
+      <DashboardShell title="Rider" items={riderMenu} onLogout={onLogout} profilePath="/rider/profile">
         <p>Loading rider dashboard…</p>
       </DashboardShell>
     );
@@ -591,7 +840,7 @@ export function Rider() {
   // Check Rider Application Status
   if (profile.status !== 'active') {
     return (
-      <DashboardShell title="Rider" items={pendingRiderMenu}>
+      <DashboardShell title="Rider" items={pendingRiderMenu} onLogout={onLogout}>
         <section id="rider-application" className="dashboard-section">
           <p className="eyebrow">RIDER APPLICATION</p>
           <h2>Your application is {profile.status}</h2>
@@ -621,7 +870,7 @@ export function Rider() {
   );
 
   return (
-    <DashboardShell title="Rider" items={riderMenu}>
+    <DashboardShell title="Rider" items={riderMenu} onLogout={onLogout} profilePath="/rider/profile">
       {page => (
         <>
           {page === 'rider-availability' && (
@@ -694,6 +943,14 @@ export function Rider() {
                           <span>
                             {order?.receiverName ?? 'Delivery'} · {stop.area}
                           </span>
+                          {(stop.type === 'pickup'
+                            ? order?.pickupAddress
+                            : order?.dropAddress
+                          )?.trim() && (
+                            <span className="route-stop-address">
+                              {stop.type === 'pickup' ? order.pickupAddress : order.dropAddress}
+                            </span>
+                          )}
                         </li>
                       );
                     })}
@@ -768,10 +1025,120 @@ export function Rider() {
 }
 
 // ==========================================
+// PROFILE PAGES
+// ==========================================
+
+function ProfilePageShell({ title, description, children }) {
+  return (
+    <section className="profile-page">
+      <div className="page-intro">
+        <p className="eyebrow">ACCOUNT</p>
+        <h2>{title}</h2>
+        <p>{description}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function CustomerProfile({ onLogout, onPictureChange }) {
+  const [profile, load, loadError] = useData('/customer/profile');
+
+  const syncProfile = updatedUser => {
+    const sessionUser = { ...JSON.parse(localStorage.getItem('user') || '{}'), ...profile, ...updatedUser };
+    localStorage.setItem('user', JSON.stringify(sessionUser));
+    onPictureChange?.(sessionUser);
+  };
+
+  return (
+    <DashboardShell
+      title="Customer"
+      items={customerMenu}
+      onLogout={onLogout}
+      profilePath="/customer/profile"
+    >
+      <ProfilePageShell
+        title="Customer profile"
+        description="View your account details and update your name or profile photo."
+      >
+        {loadError && <p className="form-message error" role="alert">{loadError}</p>}
+        {!profile && !loadError && <p role="status">Loading profile…</p>}
+        {profile && <ProfileEditor
+          user={profile}
+          editableName
+          singleEditPhoto
+          onPictureChange={syncProfile}
+          onSaveProfile={async updates => {
+            const { data } = await api.patch('/customer/profile', updates);
+            await load();
+            return data;
+          }}
+          fields={[
+            ['Full name', profile.name],
+            ['Email', profile.email],
+            ['Phone number', profile.phone],
+          ]}
+        />}
+      </ProfilePageShell>
+    </DashboardShell>
+  );
+}
+
+export function RiderProfile({ onLogout, onPictureChange }) {
+  const [data, load, loadError] = useData('/rider');
+  const areas = useAreas();
+  const profile = data?.profile ?? {};
+
+  return (
+    <DashboardShell
+      title="Rider"
+      items={riderMenu}
+      onLogout={onLogout}
+      profilePath="/rider/profile"
+    >
+      <ProfilePageShell
+        title="Rider profile"
+        description="View your rider details and edit your profile photo or work settings."
+      >
+        {loadError && (
+          <p className="form-message error" role="alert">
+            {loadError}
+          </p>
+        )}
+        <ProfileEditor
+          user={profile}
+          onPictureChange={updatedUser => {
+            onPictureChange?.(updatedUser);
+            load();
+          }}
+          onSaveSettings={async settings => {
+            await api.patch('/rider', settings);
+            await load();
+          }}
+          settings={{ available: profile.available, area: profile.area }}
+          areas={areas}
+          fields={[
+            ['Full name', profile.name],
+            ['Email', profile.email],
+            ['Phone number', profile.phone],
+            ['Address', '', 'No address is stored on your account'],
+            ['Vehicle type', profile.vehicle],
+            ['Vehicle number', '', 'No vehicle number is stored on your account'],
+            ['License information', profile.license, profile.license ? 'Submitted during rider application; read-only' : undefined],
+            ['Availability', profile.available ? 'Available' : 'Unavailable'],
+            ['Service area', profile.area],
+          ]}
+        />
+      </ProfilePageShell>
+    </DashboardShell>
+  );
+}
+
+// ==========================================
 // ADMIN DASHBOARD
 // ==========================================
 
-export function Admin() {
+export function Admin({ onLogout }) {
   const [sort, setSort] = useState('date');
   const [orderStatus, setOrderStatus] = useState('all');
   const [orderSearch, setOrderSearch] = useState('');
@@ -784,7 +1151,7 @@ export function Admin() {
   // Show Loading Message
   if (!data) {
     return (
-      <DashboardShell title="Admin" items={adminMenu}>
+      <DashboardShell title="Admin" items={adminMenu} onLogout={onLogout}>
         {loadError ? (
           <section className="empty-state" role="alert">
             <h2>Admin dashboard unavailable</h2>
@@ -889,7 +1256,7 @@ export function Admin() {
     });
 
   return (
-    <DashboardShell title="Admin" items={adminMenu}>
+    <DashboardShell title="Admin" items={adminMenu} onLogout={onLogout}>
       {page => (
         <>
           {page === 'admin-overview' && (

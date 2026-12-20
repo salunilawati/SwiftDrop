@@ -7,6 +7,7 @@ import {
   validateOrderInput,
   validateCancellation,
   validateProfilePicture,
+  validateCustomerNameUpdate,
 } from '../validation.js';
 import {
   CANCELLABLE_STATUSES,
@@ -32,6 +33,20 @@ test('profile pictures accept supported image data and can be cleared', () => {
   assert.equal(validateProfilePicture(''), '');
   assert.throws(() => validateProfilePicture('https://example.com/photo.jpg'), /valid JPG/);
   assert.throws(() => validateProfilePicture(`data:image/png;base64,${'a'.repeat(100_000)}`));
+});
+
+test('customer name update accepts only a non-empty bounded name', () => {
+  assert.deepEqual(validateCustomerNameUpdate({ name: '  Sam Customer  ' }), { name: 'Sam Customer' });
+  assert.throws(() => validateCustomerNameUpdate({ name: ' ' }), /Name is required/);
+  assert.throws(() => validateCustomerNameUpdate({ name: 'x'.repeat(101) }), /100 characters/);
+  assert.throws(
+    () => validateCustomerNameUpdate({ name: 'Sam', role: 'admin' }),
+    /Only the customer name/,
+  );
+  assert.throws(
+    () => validateCustomerNameUpdate({ name: 'Sam', license: 'changed' }),
+    /Only the customer name/,
+  );
 });
 const order = {
   senderName: 'Sam',
@@ -110,6 +125,25 @@ test('orders validate supported areas, contacts, parcel type and weight', () => 
     /supported pickup and drop-off/,
   );
   assert.throws(() => validateOrderInput({ ...order, receiverPhone: '555' }, areas), /10-digit/);
+});
+
+test('orders require complete pickup and delivery addresses', () => {
+  const validated = validateOrderInput(order, areas);
+  assert.equal(validated.pickupAddress, 'Main road');
+  assert.equal(validated.dropAddress, 'Bus park');
+
+  assert.throws(
+    () => validateOrderInput({ ...order, pickupAddress: '   ' }, areas),
+    /Pickup address is required/,
+  );
+  assert.throws(
+    () => validateOrderInput({ ...order, dropAddress: '' }, areas),
+    /Drop-off address is required/,
+  );
+  assert.throws(
+    () => validateOrderInput({ ...order, pickupAddress: 'x'.repeat(201) }, areas),
+    /Pickup address must be 200 characters or fewer/,
+  );
 });
 
 test('cancellation reason has a bounded size and COD balance subtracts remittance', () => {

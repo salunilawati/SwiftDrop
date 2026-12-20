@@ -82,6 +82,35 @@ export function useAreas() {
   return areas;
 }
 
+export async function prepareProfilePicture(file) {
+  if (!file) return null;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('Choose a JPG, PNG or WebP image.');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Choose an image smaller than 5 MB.');
+  }
+
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const profilePicture = canvas.toDataURL('image/webp', 0.82);
+  if (profilePicture.length > 100_000) throw new Error('Image could not be compressed enough.');
+  return profilePicture;
+}
+
+export async function updateProfilePicture(file) {
+  if (!file) return null;
+  const profilePicture = await prepareProfilePicture(file);
+  const { data: updatedUser } = await api.patch('/profile', { profilePicture });
+  localStorage.setItem('user', JSON.stringify(updatedUser));
+  return updatedUser;
+}
+
 export function ProfileAvatar({ user, className = '' }) {
   const initials = (user?.name ?? 'User')
     .trim()
@@ -200,17 +229,27 @@ export function OrderCard({ o, children }) {
 
       {/* Pickup and Delivery Information */}
       <div className="order-details">
-        <div>
-          <span className="detail-label">PICKUP</span>
-          <strong>{o.senderName}</strong>
-          <span>{o.senderPhone}</span>
-          <span>{o.pickupAddress}</span>
+        <div className="location-block location-pickup">
+          <span className="detail-label">PICKUP LOCATION</span>
+          <strong>{o.pickupArea?.trim() || 'Area not provided'}</strong>
+          <span className="location-address">
+            {o.pickupAddress?.trim() || 'Address not provided'}
+          </span>
+          <span>
+            {o.senderName?.trim() || 'Sender not provided'} ·{' '}
+            {o.senderPhone?.trim() || 'Phone not provided'}
+          </span>
         </div>
-        <div>
-          <span className="detail-label">DROP-OFF</span>
-          <strong>{o.receiverName}</strong>
-          <span>{o.receiverPhone}</span>
-          <span>{o.dropAddress}</span>
+        <div className="location-block location-dropoff">
+          <span className="detail-label">DELIVERY LOCATION</span>
+          <strong>{o.dropArea?.trim() || 'Area not provided'}</strong>
+          <span className="location-address">
+            {o.dropAddress?.trim() || 'Address not provided'}
+          </span>
+          <span>
+            {o.receiverName?.trim() || 'Recipient not provided'} ·{' '}
+            {o.receiverPhone?.trim() || 'Phone not provided'}
+          </span>
         </div>
       </div>
       <p className="route-summary">Route: {o.route?.join(' · ') || 'Route unavailable'}</p>

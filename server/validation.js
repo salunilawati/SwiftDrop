@@ -56,6 +56,14 @@ export function validateProfilePicture(value) {
   return value;
 }
 
+export function validateCustomerNameUpdate(body) {
+  const input = bodyObject(body);
+  if (Object.keys(input).length !== 1 || !Object.hasOwn(input, 'name')) {
+    invalid('Only the customer name can be updated');
+  }
+  return { name: text(input.name, 'Name', 100) };
+}
+
 export function validateCredentials(body) {
   const input = bodyObject(body);
   const address = email(input.email);

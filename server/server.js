@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { randomInt } from 'crypto';
-import { loginLimiter } from './loginLimiter.js';
+import { loginLimiter, registerLimiter, applyLimiter } from './loginLimiter.js';
 
 import { User, Order } from './models.js';
 import {
@@ -25,6 +25,7 @@ import {
   validateOrderInput,
   validateCancellation,
   validateProfilePicture,
+  validateCustomerNameUpdate,
 } from './validation.js';
 import {
   CANCELLABLE_STATUSES,
@@ -99,7 +100,7 @@ app.get('/api/areas', (req, res) => {
 });
 
 // Customer Registration
-app.post('/api/register', async (req, res) => {
+app.post('/api/register', registerLimiter, async (req, res) => {
   await register(validateRegistration(req.body), {
     role: 'customer',
   });
@@ -108,7 +109,7 @@ app.post('/api/register', async (req, res) => {
 });
 
 // Rider Application
-app.post('/api/apply', async (req, res) => {
+app.post('/api/apply', applyLimiter, async (req, res) => {
   const application = validateRiderApplication(req.body, AREAS);
   const { area, vehicle, license } = application;
 
@@ -158,6 +159,28 @@ app.patch('/api/profile', auth(null, false), async (req, res) => {
     name: req.user.name,
     role: req.user.role,
     profilePicture: req.user.profilePicture,
+  });
+});
+
+// Customer profile details and name updates are scoped to the authenticated customer.
+app.get('/api/customer/profile', auth('customer'), (req, res) => {
+  res.json({
+    name: req.user.name,
+    email: req.user.email,
+    phone: req.user.phone,
+    profilePicture: req.user.profilePicture ?? '',
+  });
+});
+
+app.patch('/api/customer/profile', auth('customer'), async (req, res) => {
+  const { name } = validateCustomerNameUpdate(req.body);
+  req.user.name = name;
+  await req.user.save();
+  res.json({
+    name: req.user.name,
+    email: req.user.email,
+    phone: req.user.phone,
+    profilePicture: req.user.profilePicture ?? '',
   });
 });
 
@@ -342,7 +365,7 @@ app.post('/api/rider/orders/:id/:action', auth('rider'), async (req, res) => {
           rider: 1,
         },
 
-        $push: {
+        $addToSet: {
           rejectedBy: req.user.id,
         },
       },
