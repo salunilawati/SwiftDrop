@@ -2,10 +2,13 @@
   "name": "swiftdrop",
   "version": "1.0.0",
   "description": "MERN parcel delivery system. Needs Node 18+ and MongoDB running locally.",
-  "main": "index.js",
+  "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm --prefix server test"
   },
-  "keywords": [],
-  "type": "commonjs"
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  }
 }

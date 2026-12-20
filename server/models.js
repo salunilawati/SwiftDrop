@@ -1,4 +1,3 @@
-
 import mongoose from 'mongoose';
 
 const { Schema, model } = mongoose;
@@ -8,7 +7,7 @@ const text = {
   type: String,
   required: true,
   trim: true,
-  maxlength: 200
+  maxlength: 200,
 };
 
 // User Schema
@@ -18,34 +17,40 @@ export const User = model(
     {
       name: text,
 
+      profilePicture: {
+        type: String,
+        maxlength: 100_000,
+        default: '',
+      },
+
       phone: {
         ...text,
-        match: /^9\d{9}$/
+        match: /^9\d{9}$/,
       },
 
       email: {
         ...text,
         unique: true,
         lowercase: true,
-        match: /^\S+@\S+\.\S+$/
+        match: /^\S+@\S+\.\S+$/,
       },
 
       password: {
         type: String,
         required: true,
-        select: false
+        select: false,
       },
 
       role: {
         type: String,
         enum: ['customer', 'rider', 'admin'],
-        default: 'customer'
+        default: 'customer',
       },
 
       status: {
         type: String,
         enum: ['pending', 'active', 'rejected', 'suspended'],
-        default: 'active'
+        default: 'active',
       },
 
       area: String,
@@ -54,13 +59,12 @@ export const User = model(
 
       available: {
         type: Boolean,
-        default: false
-      }
+        default: false,
+      },
     },
-    { timestamps: true }
-  )
+    { timestamps: true },
+  ),
 );
-
 
 // Order Statuses
 export const STATUSES = [
@@ -69,9 +73,9 @@ export const STATUSES = [
   'Accepted',
   'Picked Up',
   'In Transit',
-  'Delivered'
+  'Delivered',
+  'Cancelled',
 ];
-
 
 // Order Schema
 export const Order = model(
@@ -81,12 +85,12 @@ export const Order = model(
       customer: {
         type: Schema.Types.ObjectId,
         ref: 'User',
-        required: true
+        required: true,
       },
 
       rider: {
         type: Schema.Types.ObjectId,
-        ref: 'User'
+        ref: 'User',
       },
 
       rejectedBy: [Schema.Types.ObjectId],
@@ -99,22 +103,30 @@ export const Order = model(
 
       pickupArea: text,
       pickupAddress: text,
+      pickupCoordinates: {
+        lat: { type: Number, min: -90, max: 90 },
+        lng: { type: Number, min: -180, max: 180 },
+      },
 
       dropArea: text,
       dropAddress: text,
+      dropoffCoordinates: {
+        lat: { type: Number, min: -90, max: 90 },
+        lng: { type: Number, min: -180, max: 180 },
+      },
 
       parcelType: text,
 
       description: {
         type: String,
-        maxlength: 500
+        maxlength: 500,
       },
 
       weight: {
         type: Number,
         required: true,
         min: 0.1,
-        max: 20
+        max: 20,
       },
 
       distance: Number,
@@ -124,18 +136,66 @@ export const Order = model(
       status: {
         type: String,
         enum: STATUSES,
-        default: 'Pending'
+        default: 'Pending',
       },
 
-      otp: String,
+      otp: {
+        type: String,
+        select: false,
+      },
 
       otpTries: {
         type: Number,
-        default: 0
+        default: 0,
       },
 
-      deliveredAt: Date
+      otpLockedUntil: Date,
+
+      cancelledAt: Date,
+      cancelledBy: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+      cancellationReason: {
+        type: String,
+        maxlength: 300,
+      },
+
+      paymentMethod: {
+        type: String,
+        enum: ['COD', 'Khalti', 'eSewa'],
+      },
+      paymentStatus: {
+        type: String,
+        enum: ['Pending', 'Paid', 'Failed'],
+      },
+      totalAmount: {
+        type: Number,
+        min: 0,
+      },
+      amountCollected: {
+        type: Number,
+        min: 0,
+        default: 0,
+      },
+      collectedBy: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+      collectedAt: Date,
+      amountRemitted: {
+        type: Number,
+        min: 0,
+        default: 0,
+      },
+      remittedBy: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+      remittedAt: Date,
+
+      deliveredAt: Date,
     },
-    { timestamps: true }
-  )
+    { timestamps: true },
+  ),
 );

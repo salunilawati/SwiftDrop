@@ -1,16 +1,13 @@
-
 import axios from 'axios';
 import { useCallback, useEffect, useState } from 'react';
-
 
 // ==========================================
 // AXIOS API CONFIGURATION
 // ==========================================
 
 export const api = axios.create({
-  baseURL: '/api'
+  baseURL: '/api',
 });
-
 
 // Automatically Attach JWT Token to Requests
 api.interceptors.request.use(config => {
@@ -23,7 +20,6 @@ api.interceptors.request.use(config => {
   return config;
 });
 
-
 // ==========================================
 // ERROR HANDLING
 // ==========================================
@@ -33,12 +29,9 @@ export const run = async fn => {
   try {
     await fn();
   } catch (e) {
-    alert(
-      e.response?.data?.message ?? 'Cannot reach the server'
-    );
+    alert(e.response?.data?.message ?? 'Cannot reach the server');
   }
 };
-
 
 // ==========================================
 // CUSTOM HOOKS
@@ -47,11 +40,21 @@ export const run = async fn => {
 // Fetch Data and Automatically Refresh Every 5 Seconds
 export function useData(url) {
   const [data, setData] = useState(null);
+  const [error, setError] = useState('');
 
   const load = useCallback(() => {
-    return api.get(url)
-      .then(r => setData(r.data))
-      .catch(() => {});
+    return api
+      .get(url)
+      .then(r => {
+        setData(r.data);
+        setError('');
+      })
+      .catch(e => {
+        setError(
+          e.response?.data?.message ??
+            'Cannot reach the server. Check that the backend is running, then retry.',
+        );
+      });
   }, [url]);
 
   useEffect(() => {
@@ -62,16 +65,16 @@ export function useData(url) {
     return () => clearInterval(t);
   }, [load]);
 
-  return [data, load];
+  return [data, load, error];
 }
-
 
 // Fetch Available Delivery Areas
 export function useAreas() {
   const [areas, set] = useState([]);
 
   useEffect(() => {
-    api.get('/areas')
+    api
+      .get('/areas')
       .then(r => set(r.data))
       .catch(() => {});
   }, []);
@@ -79,142 +82,141 @@ export function useAreas() {
   return areas;
 }
 
+export function ProfileAvatar({ user, className = '' }) {
+  const initials = (user?.name ?? 'User')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(part => part[0]?.toUpperCase() ?? '')
+    .join('');
+
+  return (
+    <span
+      className={`profile-avatar ${className}`}
+      role="img"
+      aria-label={`${user?.name ?? 'User'} profile picture`}
+    >
+      {user?.profilePicture ? (
+        <img src={user.profilePicture} alt="" />
+      ) : (
+        <span aria-hidden="true">{initials || 'U'}</span>
+      )}
+    </span>
+  );
+}
 
 // ==========================================
 // REUSABLE FORM COMPONENT
 // ==========================================
 
 export function Form({ fields, button, onSubmit }) {
-
   // Handle Form Submission
   const submit = e => {
     e.preventDefault();
 
     const f = e.target;
 
-    run(() =>
-      onSubmit(
-        Object.fromEntries(new FormData(f)),
-        f
-      )
-    );
+    run(() => onSubmit(Object.fromEntries(new FormData(f)), f));
   };
-
 
   return (
     <form onSubmit={submit}>
-
       {fields.map(([name, label, type = 'text']) => (
-
         <label key={name}>
           {label}
 
           {Array.isArray(type) ? (
-
             <select name={name} required>
               {type.map(o => (
                 <option key={o}>{o}</option>
               ))}
             </select>
-
           ) : (
-
-            <input
-              name={name}
-              type={type}
-              step="any"
-              required={name !== 'description'}
-            />
-
+            <input name={name} type={type} step="any" required={name !== 'description'} />
           )}
-
         </label>
-
       ))}
 
       <button>{button}</button>
-
     </form>
   );
 }
-
 
 // ==========================================
 // ORDER STATUS TRACKING
 // ==========================================
 
-const STEPS = [
-  'Pending',
-  'Assigned',
-  'Accepted',
-  'Picked Up',
-  'In Transit',
-  'Delivered'
-];
-
+const STEPS = ['Pending', 'Assigned', 'Accepted', 'Picked Up', 'In Transit', 'Delivered'];
 
 // ==========================================
 // REUSABLE ORDER CARD COMPONENT
 // ==========================================
 
 export function OrderCard({ o, children }) {
+  const activeStep = STEPS.indexOf(o.status);
+  const statusClass = (o.status ?? 'unknown').toLowerCase().replaceAll(' ', '-');
 
   return (
-    <article>
-
-      {/* Delivery Route */}
-      <h3>
-        {o.pickupArea} to {o.dropArea}
-      </h3>
-
+    <article className="order-card">
+      <div className="order-heading">
+        <div>
+          <p className="order-id">
+            ORDER{' '}
+            {String(o._id ?? '')
+              .slice(-8)
+              .toUpperCase()}
+          </p>
+          <p className="eyebrow">
+            {o.parcelType} · {o.weight} kg
+          </p>
+          <h3>
+            {o.pickupArea} <span aria-hidden="true">→</span> {o.dropArea}
+          </h3>
+        </div>
+        <span className={`status-badge status-${statusClass}`}>{o.status}</span>
+      </div>
 
       {/* Parcel Information */}
-      <p>
-        {o.parcelType},
-        {o.weight} kg,
-        {o.distance} km,
-        Rs {o.fare}
+      <p className="order-meta">
+        {o.distance} km <span>·</span> Rs {o.fare}
       </p>
-
 
       {/* Order Status Tracking */}
-      <ol className="track">
-
-        {STEPS.map((s, i) => (
-
-          <li
-            key={s}
-            className={
-              i <= STEPS.indexOf(o.status) ? 'on' : ''
-            }
-          >
-            {s}
-          </li>
-
-        ))}
-
-      </ol>
-
+      {o.status === 'Cancelled' ? (
+        <p className="cancelled-notice">This delivery was cancelled.</p>
+      ) : (
+        <ol className="track" aria-label={`Delivery progress: ${o.status}`}>
+          {STEPS.map((s, i) => (
+            <li
+              key={s}
+              className={`${i <= activeStep ? 'on' : ''} ${i === activeStep ? 'current' : ''}`}
+              aria-current={i === activeStep ? 'step' : undefined}
+            >
+              {s}
+            </li>
+          ))}
+        </ol>
+      )}
 
       {/* Pickup and Delivery Information */}
-      <p>
-        Pickup: {o.pickupAddress}
-        ({o.senderName}, {o.senderPhone})
-
-        <br />
-
-        Drop: {o.dropAddress}
-        ({o.receiverName}, {o.receiverPhone})
-
-        <br />
-
-        Route: {o.route.join(', ')}
-      </p>
-
+      <div className="order-details">
+        <div>
+          <span className="detail-label">PICKUP</span>
+          <strong>{o.senderName}</strong>
+          <span>{o.senderPhone}</span>
+          <span>{o.pickupAddress}</span>
+        </div>
+        <div>
+          <span className="detail-label">DROP-OFF</span>
+          <strong>{o.receiverName}</strong>
+          <span>{o.receiverPhone}</span>
+          <span>{o.dropAddress}</span>
+        </div>
+      </div>
+      <p className="route-summary">Route: {o.route?.join(' · ') || 'Route unavailable'}</p>
 
       {/* Additional Actions or Buttons */}
       {children}
-
     </article>
   );
 }
